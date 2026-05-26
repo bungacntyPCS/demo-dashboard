@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POSE Subscription Dashboard - Retention & Upselling</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#f0f2f5;color:#333}
+.header{background:linear-gradient(135deg,#1a237e,#283593);color:#fff;padding:20px 32px;display:flex;align-items:center;justify-content:space-between}
+.header h1{font-size:22px;font-weight:600}
+.header .date{font-size:13px;opacity:.8}
+.container{max-width:1400px;margin:0 auto;padding:20px}
+.summary-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:24px}
+.card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:4px solid #1a237e}
+.card.green{border-left-color:#2e7d32}
+.card.orange{border-left-color:#ef6c00}
+.card.purple{border-left-color:#6a1b9a}
+.card .label{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-bottom:6px}
+.card .value{font-size:32px;font-weight:700;color:#1a237e}
+.card.green .value{color:#2e7d32}
+.card.orange .value{color:#ef6c00}
+.card.purple .value{color:#6a1b9a}
+.card .sub{font-size:11px;color:#999;margin-top:4px}
+.tabs{display:flex;gap:0;margin-bottom:0}
+.tab{padding:12px 28px;background:#e0e0e0;border:none;cursor:pointer;font-size:14px;font-weight:600;border-radius:10px 10px 0 0;color:#555;transition:.2s}
+.tab.active{background:#fff;color:#1a237e;box-shadow:0 -2px 8px rgba(0,0,0,.06)}
+.tab:hover:not(.active){background:#d0d0d0}
+.tab-content{background:#fff;border-radius:0 12px 12px 12px;padding:24px;box-shadow:0 2px 8px rgba(0,0,0,.08);display:none}
+.tab-content.active{display:block}
+.charts-row{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px}
+.chart-box{background:#fafafa;border-radius:10px;padding:16px;border:1px solid #eee}
+.chart-box h3{font-size:14px;margin-bottom:12px;color:#444}
+.chart-box canvas{max-height:300px}
+.filter-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.filter-row label{font-size:13px;font-weight:600;color:#555}
+.filter-row select,.filter-row input{padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;background:#fff}
+.filter-row input[type=text]{width:220px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{background:#f5f5f5;padding:10px 12px;text-align:left;font-weight:600;color:#555;border-bottom:2px solid #e0e0e0;position:sticky;top:0;cursor:pointer;user-select:none}
+thead th:hover{background:#eaeaea}
+tbody td{padding:9px 12px;border-bottom:1px solid #f0f0f0}
+tbody tr:hover{background:#f8f9ff}
+.badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600}
+.badge-retention{background:#e8f5e9;color:#2e7d32}
+.badge-upselling{background:#fff3e0;color:#ef6c00}
+.badge-new{background:#e3f2fd;color:#1565c0}
+.badge-plan{background:#f3e5f5;color:#6a1b9a}
+.table-wrap{max-height:500px;overflow-y:auto;border-radius:8px;border:1px solid #e0e0e0}
+.search-info{font-size:12px;color:#888;margin-bottom:8px}
+.pagination{display:flex;gap:6px;margin-top:12px;justify-content:center;align-items:center}
+.pagination button{padding:6px 14px;border:1px solid #ddd;background:#fff;border-radius:6px;cursor:pointer;font-size:13px}
+.pagination button.active{background:#1a237e;color:#fff;border-color:#1a237e}
+.pagination button:disabled{opacity:.4;cursor:default}
+.loader{display:flex;align-items:center;justify-content:center;height:300px;font-size:16px;color:#888}
+@media(max-width:768px){.charts-row{grid-template-columns:1fr}.summary-cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>POSE Subscription Dashboard</h1>
+    <div class="date">Data Retention & Upselling Analysis</div>
+  </div>
+  <div style="text-align:right">
+    <div class="date">Generated: <span id="genDate"></span></div>
+    <div class="date">Source: data_subscription_demo.csv</div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="summary-cards" id="summaryCards">
+    <div class="card"><div class="label">Total Subscriptions</div><div class="value" id="totalSub">-</div><div class="sub">All records</div></div>
+    <div class="card green"><div class="label">Resubscribe (Retention)</div><div class="value" id="totalRetention">-</div><div class="sub">is_first_time = false</div></div>
+    <div class="card orange"><div class="label">Upselling</div><div class="value" id="totalUpselling">-</div><div class="sub">is_upselling = 1</div></div>
+    <div class="card purple"><div class="label">Retention Rate</div><div class="value" id="retentionRate">-</div><div class="sub">Resubscribe / Total</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('retention')">Data Retention</button>
+    <button class="tab" onclick="switchTab('upselling')">Data Upselling</button>
+  </div>
+
+  <!-- RETENTION TAB -->
+  <div class="tab-content active" id="tab-retention">
+    <div class="charts-row">
+      <div class="chart-box">
+        <h3>Retention by Subscription Package</h3>
+        <canvas id="chartRetentionPkg"></canvas>
+      </div>
+      <div class="chart-box">
+        <h3>Retention by Regional Office</h3>
+        <canvas id="chartRetentionRegion"></canvas>
+      </div>
+    </div>
+    <div class="charts-row">
+      <div class="chart-box">
+        <h3>Retention by Month (Resubscribe Date)</h3>
+        <canvas id="chartRetentionMonth"></canvas>
+      </div>
+      <div class="chart-box">
+        <h3>Retention by Payment Method</h3>
+        <canvas id="chartRetentionPayment"></canvas>
+      </div>
+    </div>
+
+    <h3 style="margin:20px 0 12px;font-size:16px">Resubscribe Data Table</h3>
+    <div class="filter-row">
+      <label>Search:</label>
+      <input type="text" id="retSearch" placeholder="Merchant name, sales, city..." oninput="renderRetentionTable()">
+      <label>Package:</label>
+      <select id="retPkgFilter" onchange="renderRetentionTable()"><option value="">All</option></select>
+      <label>Region:</label>
+      <select id="retRegionFilter" onchange="renderRetentionTable()"><option value="">All</option></select>
+    </div>
+    <div class="search-info" id="retInfo"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th onclick="sortRetention('merchant_name')">Merchant Name</th>
+          <th onclick="sortRetention('merchant_pose_username')">POS Username</th>
+          <th onclick="sortRetention('subscription_package')">Package</th>
+          <th onclick="sortRetention('subscription_price')">Price</th>
+          <th onclick="sortRetention('prev_package')">Prev Package</th>
+          <th onclick="sortRetention('is_upselling')">Upselling</th>
+          <th onclick="sortRetention('regional_office')">Region</th>
+          <th onclick="sortRetention('sales_name')">Sales</th>
+          <th onclick="sortRetention('merchant_kab_kot_name')">City</th>
+          <th onclick="sortRetention('payment_method')">Payment</th>
+          <th onclick="sortRetention('started_date')">Started</th>
+        </tr></thead>
+        <tbody id="retTableBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="retPagination"></div>
+  </div>
+
+  <!-- UPSELLING TAB -->
+  <div class="tab-content" id="tab-upselling">
+    <div class="charts-row">
+      <div class="chart-box">
+        <h3>Upselling: Prev Package vs New Package</h3>
+        <canvas id="chartUpsellFlow"></canvas>
+      </div>
+      <div class="chart-box">
+        <h3>Upselling by Regional Office</h3>
+        <canvas id="chartUpsellRegion"></canvas>
+      </div>
+    </div>
+    <div class="charts-row">
+      <div class="chart-box">
+        <h3>Upselling by Month</h3>
+        <canvas id="chartUpsellMonth"></canvas>
+      </div>
+      <div class="chart-box">
+        <h3>Revenue Impact (Upselling)</h3>
+        <canvas id="chartUpsellRevenue"></canvas>
+      </div>
+    </div>
+
+    <h3 style="margin:20px 0 12px;font-size:16px">Upselling Data Table</h3>
+    <div class="filter-row">
+      <label>Search:</label>
+      <input type="text" id="upSearch" placeholder="Merchant name, sales, city..." oninput="renderUpsellingTable()">
+      <label>New Package:</label>
+      <select id="upPkgFilter" onchange="renderUpsellingTable()"><option value="">All</option></select>
+      <label>Prev Package:</label>
+      <select id="upPrevFilter" onchange="renderUpsellingTable()"><option value="">All</option></select>
+      <label>Region:</label>
+      <select id="upRegionFilter" onchange="renderUpsellingTable()"><option value="">All</option></select>
+    </div>
+    <div class="search-info" id="upInfo"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th onclick="sortUpselling('merchant_name')">Merchant Name</th>
+          <th onclick="sortUpselling('merchant_pose_username')">POS Username</th>
+          <th onclick="sortUpselling('prev_package')">Prev Package</th>
+          <th onclick="sortUpselling('subscription_package')">New Package</th>
+          <th onclick="sortUpselling('subscription_price')">Price</th>
+          <th onclick="sortUpselling('regional_office')">Region</th>
+          <th onclick="sortUpselling('sales_name')">Sales</th>
+          <th onclick="sortUpselling('merchant_kab_kot_name')">City</th>
+          <th onclick="sortUpselling('payment_method')">Payment</th>
+          <th onclick="sortUpselling('started_date')">Started</th>
+        </tr></thead>
+        <tbody id="upTableBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="upPagination"></div>
+  </div>
+</div>
+
+<script>
+document.getElementById('genDate').textContent = new Date().toLocaleDateString('id-ID',{year:'numeric',month:'long',day:'numeric'});
+
+const PACKAGE_ORDER = {'14 day':0,'1 month':1,'3 month':2,'6 month':3,'12 month':4};
+let allData = [];
+let retentionData = [];
+let upsellingData = [];
+let retSort = {col:'started_date',asc:false};
+let upSort = {col:'started_date',asc:false};
+let retPage = 1;
+let upPage = 1;
+const PAGE_SIZE = 50;
+let charts = {};
+
+function parseCSV(text) {
+  const lines = text.split('\n').filter(l => l.trim());
+  const headers = parseCSVLine(lines[0]);
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const vals = parseCSVLine(lines[i]);
+    if (vals.length !== headers.length) continue;
+    const obj = {};
+    headers.forEach((h, idx) => obj[h] = vals[idx]);
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && i + 1 < line.length && line[i+1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function init() {
+  fetch('data_subscription_demo.csv')
+    .then(r => r.text())
+    .then(text => {
+      allData = parseCSV(text);
+      retentionData = allData.filter(d => d.is_first_time === 'False');
+      upsellingData = allData.filter(d => d.is_upselling === '1');
+
+      document.getElementById('totalSub').textContent = allData.length.toLocaleString();
+      document.getElementById('totalRetention').textContent = retentionData.length.toLocaleString();
+      document.getElementById('totalUpselling').textContent = upsellingData.length.toLocaleString();
+      document.getElementById('retentionRate').textContent = ((retentionData.length / allData.length) * 100).toFixed(1) + '%';
+
+      populateFilters();
+      renderRetentionCharts();
+      renderUpsellingCharts();
+      renderRetentionTable();
+      renderUpsellingTable();
+    })
+    .catch(err => {
+      document.querySelector('.container').innerHTML = '<div class="loader">Error loading CSV: ' + err.message + '</div>';
+    });
+}
+
+function populateFilters() {
+  const pkgs = [...new Set(retentionData.map(d => d.subscription_package))].sort((a,b) => (PACKAGE_ORDER[a]||0) - (PACKAGE_ORDER[b]||0));
+  const regions = [...new Set(retentionData.map(d => d.regional_office).filter(Boolean))].sort();
+  fillSelect('retPkgFilter', pkgs);
+  fillSelect('retRegionFilter', regions);
+
+  const upPkgs = [...new Set(upsellingData.map(d => d.subscription_package))].sort((a,b) => (PACKAGE_ORDER[a]||0) - (PACKAGE_ORDER[b]||0));
+  const upPrev = [...new Set(upsellingData.map(d => d.prev_package).filter(Boolean))].sort((a,b) => (PACKAGE_ORDER[a]||0) - (PACKAGE_ORDER[b]||0));
+  const upRegions = [...new Set(upsellingData.map(d => d.regional_office).filter(Boolean))].sort();
+  fillSelect('upPkgFilter', upPkgs);
+  fillSelect('upPrevFilter', upPrev);
+  fillSelect('upRegionFilter', upRegions);
+}
+
+function fillSelect(id, items) {
+  const sel = document.getElementById(id);
+  items.forEach(i => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = i;
+    sel.appendChild(opt);
+  });
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  if (tab === 'retention') {
+    document.querySelectorAll('.tab')[0].classList.add('active');
+    document.getElementById('tab-retention').classList.add('active');
+  } else {
+    document.querySelectorAll('.tab')[1].classList.add('active');
+    document.getElementById('tab-upselling').classList.add('active');
+  }
+}
+
+function countBy(arr, key) {
+  const m = {};
+  arr.forEach(d => { const k = d[key] || 'Unknown'; m[k] = (m[k]||0) + 1; });
+  return m;
+}
+
+function destroyChart(id) { if (charts[id]) { charts[id].destroy(); charts[id] = null; } }
+
+const COLORS = ['#1a237e','#283593','#3949ab','#3f51b5','#5c6bc0','#7986cb','#9fa8da','#c5cae9','#4caf50','#81c784','#a5d6a7','#ef6c00','#ffb74d','#ffd54f','#ff7043','#ab47bc','#ce93d8','#e57373','#4db6ac','#80cbc4','#aed581','#dce775','#fff176','#ba68c8'];
+
+function renderRetentionCharts() {
+  const pkgCount = countBy(retentionData, 'subscription_package');
+  const pkgLabels = Object.keys(pkgCount).sort((a,b) => (PACKAGE_ORDER[a]||0) - (PACKAGE_ORDER[b]||0));
+  destroyChart('chartRetentionPkg');
+  charts.chartRetentionPkg = new Chart(document.getElementById('chartRetentionPkg'), {
+    type: 'bar', data: {
+      labels: pkgLabels, datasets: [{ label: 'Resubscribers', data: pkgLabels.map(l => pkgCount[l]), backgroundColor: '#2e7d32', borderRadius: 6 }]
+    }, options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+  });
+
+  const regCount = countBy(retentionData, 'regional_office');
+  const regLabels = Object.keys(regCount).sort((a,b) => regCount[b] - regCount[a]).slice(0, 10);
+  destroyChart('chartRetentionRegion');
+  charts.chartRetentionRegion = new Chart(document.getElementById('chartRetentionRegion'), {
+    type: 'bar', data: {
+      labels: regLabels, datasets: [{ label: 'Resubscribers', data: regLabels.map(l => regCount[l]), backgroundColor: COLORS.slice(0, regLabels.length), borderRadius: 6 }]
+    }, options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } } }
+  });
+
+  const monthMap = {};
+  retentionData.forEach(d => {
+    if (!d.started_date) return;
+    const m = d.started_date.substring(0, 7);
+    monthMap[m] = (monthMap[m]||0) + 1;
+  });
+  const monthLabels = Object.keys(monthMap).sort();
+  destroyChart('chartRetentionMonth');
+  charts.chartRetentionMonth = new Chart(document.getElementById('chartRetentionMonth'), {
+    type: 'line', data: {
+      labels: monthLabels, datasets: [{ label: 'Resubscribers', data: monthLabels.map(l => monthMap[l]), borderColor: '#2e7d32', backgroundColor: 'rgba(46,125,50,.1)', fill: true, tension: .3, pointRadius: 4 }]
+    }, options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+  });
+
+  const payCount = countBy(retentionData, 'payment_method');
+  const payLabels = Object.keys(payCount).sort((a,b) => payCount[b] - payCount[a]);
+  const PAYMENT_COLORS = {
+    'QRIS': '#fdd835',
+    'VA BRI': '#1565c0',
+    'VA BNI': '#ef6c00',
+    'VA MANDIRI ': '#1565c0',
+    'VA MANDIRI': '#1565c0',
+    'BCA VA Online': '#0097a7',
+    'MANUAL': '#bdbdbd',
+    'VOUCHER': '#ab47bc',
+    'INDOMARET ESPAY': '#e53935',
+    'ALFAMART ESPAY': '#e53935',
+    'ALFAMART': '#e53935',
+    'INDOMARET': '#e53935',
+  };
+  const payColors = payLabels.map((l, i) => PAYMENT_COLORS[l] || COLORS[i % COLORS.length]);
+  destroyChart('chartRetentionPayment');
+  charts.chartRetentionPayment = new Chart(document.getElementById('chartRetentionPayment'), {
+    type: 'doughnut', data: {
+      labels: payLabels, datasets: [{ data: payLabels.map(l => payCount[l]), backgroundColor: payColors, borderColor: '#fff', borderWidth: 2 }]
+    }, options: { responsive: true, plugins: { legend: { position: 'right', labels: { font: { size: 11 }, padding: 12 } } } }
+  });
+}
+
+function renderUpsellingCharts() {
+  const flowMap = {};
+  upsellingData.forEach(d => {
+    const key = (d.prev_package||'?') + ' -> ' + (d.subscription_package||'?');
+    flowMap[key] = (flowMap[key]||0) + 1;
+  });
+  const flowLabels = Object.keys(flowMap).sort((a,b) => flowMap[b] - flowMap[a]);
+  destroyChart('chartUpsellFlow');
+  charts.chartUpsellFlow = new Chart(document.getElementById('chartUpsellFlow'), {
+    type: 'bar', data: {
+      labels: flowLabels, datasets: [{ label: 'Count', data: flowLabels.map(l => flowMap[l]), backgroundColor: '#ef6c00', borderRadius: 6 }]
+    }, options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } } }
+  });
+
+  const regCount = countBy(upsellingData, 'regional_office');
+  const regLabels = Object.keys(regCount).sort((a,b) => regCount[b] - regCount[a]).slice(0, 10);
+  destroyChart('chartUpsellRegion');
+  charts.chartUpsellRegion = new Chart(document.getElementById('chartUpsellRegion'), {
+    type: 'bar', data: {
+      labels: regLabels, datasets: [{ label: 'Upselling', data: regLabels.map(l => regCount[l]), backgroundColor: COLORS.slice(0, regLabels.length), borderRadius: 6 }]
+    }, options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } } }
+  });
+
+  const monthMap = {};
+  upsellingData.forEach(d => {
+    if (!d.started_date) return;
+    const m = d.started_date.substring(0, 7);
+    monthMap[m] = (monthMap[m]||0) + 1;
+  });
+  const monthLabels = Object.keys(monthMap).sort();
+  destroyChart('chartUpsellMonth');
+  charts.chartUpsellMonth = new Chart(document.getElementById('chartUpsellMonth'), {
+    type: 'line', data: {
+      labels: monthLabels, datasets: [{ label: 'Upselling', data: monthLabels.map(l => monthMap[l]), borderColor: '#ef6c00', backgroundColor: 'rgba(239,108,0,.1)', fill: true, tension: .3, pointRadius: 4 }]
+    }, options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+  });
+
+  const revMap = {};
+  upsellingData.forEach(d => {
+    const pkg = d.subscription_package || 'Unknown';
+    const price = parseInt(d.subscription_price) || 0;
+    if (!revMap[pkg]) revMap[pkg] = { count: 0, total: 0 };
+    revMap[pkg].count++;
+    revMap[pkg].total += price;
+  });
+  const revLabels = Object.keys(revMap).sort((a,b) => (PACKAGE_ORDER[a]||0) - (PACKAGE_ORDER[b]||0));
+  destroyChart('chartUpsellRevenue');
+  charts.chartUpsellRevenue = new Chart(document.getElementById('chartUpsellRevenue'), {
+    type: 'bar', data: {
+      labels: revLabels, datasets: [
+        { label: 'Total Revenue (Rp)', data: revLabels.map(l => revMap[l].total), backgroundColor: '#6a1b9a', borderRadius: 6, yAxisID: 'y' },
+        { label: 'Count', data: revLabels.map(l => revMap[l].count), backgroundColor: '#ce93d8', borderRadius: 6, yAxisID: 'y1' }
+      ]
+    }, options: { responsive: true, scales: { y: { beginAtZero: true, position: 'left', title: { display: true, text: 'Revenue (Rp)' } }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Count' } } } }
+  });
+}
+
+function renderRetentionTable() {
+  const search = document.getElementById('retSearch').value.toLowerCase();
+  const pkg = document.getElementById('retPkgFilter').value;
+  const region = document.getElementById('retRegionFilter').value;
+
+  let filtered = retentionData.filter(d => {
+    if (pkg && d.subscription_package !== pkg) return false;
+    if (region && d.regional_office !== region) return false;
+    if (search) {
+      const hay = [d.merchant_name, d.merchant_pose_username, d.sales_name, d.merchant_kab_kot_name, d.merchant_province_name].join(' ').toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    let va = a[retSort.col] || '', vb = b[retSort.col] || '';
+    if (retSort.col === 'subscription_price') { va = parseInt(va) || 0; vb = parseInt(vb) || 0; }
+    if (retSort.col === 'started_date') { va = va || ''; vb = vb || ''; }
+    if (va < vb) return retSort.asc ? -1 : 1;
+    if (va > vb) return retSort.asc ? 1 : -1;
+    return 0;
+  });
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
+  if (retPage > totalPages) retPage = totalPages;
+  const start = (retPage - 1) * PAGE_SIZE;
+  const pageData = filtered.slice(start, start + PAGE_SIZE);
+
+  document.getElementById('retInfo').textContent = `Showing ${start+1}-${Math.min(start+PAGE_SIZE, filtered.length)} of ${filtered.length} records`;
+
+  const tbody = document.getElementById('retTableBody');
+  tbody.innerHTML = pageData.map(d => `<tr>
+    <td>${esc(d.merchant_name)}</td>
+    <td>${esc(d.merchant_pose_username)}</td>
+    <td><span class="badge badge-plan">${esc(d.subscription_package)}</span></td>
+    <td>Rp ${Number(d.subscription_price||0).toLocaleString()}</td>
+    <td>${esc(d.prev_package||'-')}</td>
+    <td>${d.is_upselling==='1'?'<span class="badge badge-upselling">Yes</span>':'<span class="badge badge-retention">No</span>'}</td>
+    <td>${esc(d.regional_office||'-')}</td>
+    <td>${esc(d.sales_name||'-')}</td>
+    <td>${esc(d.merchant_kab_kot_name||'-')}</td>
+    <td>${esc(d.payment_method||'-')}</td>
+    <td>${fmtDate(d.started_date)}</td>
+  </tr>`).join('');
+
+  renderPagination('retPagination', retPage, totalPages, p => { retPage = p; renderRetentionTable(); });
+}
+
+function renderUpsellingTable() {
+  const search = document.getElementById('upSearch').value.toLowerCase();
+  const pkg = document.getElementById('upPkgFilter').value;
+  const prev = document.getElementById('upPrevFilter').value;
+  const region = document.getElementById('upRegionFilter').value;
+
+  let filtered = upsellingData.filter(d => {
+    if (pkg && d.subscription_package !== pkg) return false;
+    if (prev && d.prev_package !== prev) return false;
+    if (region && d.regional_office !== region) return false;
+    if (search) {
+      const hay = [d.merchant_name, d.merchant_pose_username, d.sales_name, d.merchant_kab_kot_name, d.merchant_province_name].join(' ').toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    let va = a[upSort.col] || '', vb = b[upSort.col] || '';
+    if (upSort.col === 'subscription_price') { va = parseInt(va) || 0; vb = parseInt(vb) || 0; }
+    if (va < vb) return upSort.asc ? -1 : 1;
+    if (va > vb) return upSort.asc ? 1 : -1;
+    return 0;
+  });
+
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
+  if (upPage > totalPages) upPage = totalPages;
+  const start = (upPage - 1) * PAGE_SIZE;
+  const pageData = filtered.slice(start, start + PAGE_SIZE);
+
+  document.getElementById('upInfo').textContent = `Showing ${start+1}-${Math.min(start+PAGE_SIZE, filtered.length)} of ${filtered.length} records`;
+
+  const tbody = document.getElementById('upTableBody');
+  tbody.innerHTML = pageData.map(d => `<tr>
+    <td>${esc(d.merchant_name)}</td>
+    <td>${esc(d.merchant_pose_username)}</td>
+    <td><span class="badge badge-retention">${esc(d.prev_package||'-')}</span></td>
+    <td><span class="badge badge-upselling">${esc(d.subscription_package)}</span></td>
+    <td>Rp ${Number(d.subscription_price||0).toLocaleString()}</td>
+    <td>${esc(d.regional_office||'-')}</td>
+    <td>${esc(d.sales_name||'-')}</td>
+    <td>${esc(d.merchant_kab_kot_name||'-')}</td>
+    <td>${esc(d.payment_method||'-')}</td>
+    <td>${fmtDate(d.started_date)}</td>
+  </tr>`).join('');
+
+  renderPagination('upPagination', upPage, totalPages, p => { upPage = p; renderUpsellingTable(); });
+}
+
+function sortRetention(col) {
+  if (retSort.col === col) retSort.asc = !retSort.asc;
+  else { retSort.col = col; retSort.asc = true; }
+  retPage = 1;
+  renderRetentionTable();
+}
+
+function sortUpselling(col) {
+  if (upSort.col === col) upSort.asc = !upSort.asc;
+  else { upSort.col = col; upSort.asc = true; }
+  upPage = 1;
+  renderUpsellingTable();
+}
+
+function renderPagination(containerId, currentPage, totalPages, onPage) {
+  const c = document.getElementById(containerId);
+  if (totalPages <= 1) { c.innerHTML = ''; return; }
+  let html = `<button ${currentPage===1?'disabled':''} onclick="void(0)">Prev</button>`;
+  const range = 3;
+  let startP = Math.max(1, currentPage - range);
+  let endP = Math.min(totalPages, currentPage + range);
+  if (startP > 1) html += `<button onclick="void(0)">1</button>`;
+  if (startP > 2) html += `<span style="padding:0 6px">...</span>`;
+  for (let i = startP; i <= endP; i++) {
+    html += `<button class="${i===currentPage?'active':''}" onclick="void(0)">${i}</button>`;
+  }
+  if (endP < totalPages - 1) html += `<span style="padding:0 6px">...</span>`;
+  if (endP < totalPages) html += `<button onclick="void(0)">${totalPages}</button>`;
+  html += `<button ${currentPage===totalPages?'disabled':''} onclick="void(0)">Next</button>`;
+  c.innerHTML = html;
+  c.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const txt = btn.textContent;
+      if (txt === 'Prev') onPage(currentPage - 1);
+      else if (txt === 'Next') onPage(currentPage + 1);
+      else { const n = parseInt(txt); if (!isNaN(n)) onPage(n); }
+    });
+  });
+}
+
+function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function fmtDate(s) { if (!s) return '-'; try { return s.substring(0, 10); } catch { return s; } }
+
+init();
+</script>
+</body>
+</html>
